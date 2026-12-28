@@ -728,7 +728,14 @@ ones placed, so only those are credited. See
   (a building may not stand on water, so a bridge could never span a river)
   were dropped. `TestBuiltinBuildingsAreWhole` rejects any built-in made of
   separate structures. A local import reusing a built-in id is now ignored
-  with a log line instead of stopping the desktop app at launch.
+  with a log line instead of stopping the desktop app at launch. The parts'
+  automatic ground level (the busiest level) was a roof or an upper floor for
+  six of them, which would have buried them up to 11 tiles; they are set by
+  hand (300, the series' ground floor; 225 for #6 (3)), and
+  `TestBuiltinGroundLevelsSitOnAFloor` (`ground_test.go`) holds every ground
+  level within a tile of the building's busiest flat floor, unless set by hand
+  for a listed reason (church, ruined castle, fishing row on stilts at 50,
+  three settlement houses whose largest floor is upstairs).
 - **Credited wherever they show.** A map's reply carries `credits` (name,
   author, licence, page) for the buildings it places, shown under the map as
   "Bâtiments de la communauté"; `mentions-legales.html` lists every built-in
