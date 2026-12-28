@@ -683,8 +683,14 @@ adds a code to `configs/prefabs.json`, which is embedded in new builds.
 The server also keeps user imports in `~/.talespire/prefabs.json`.
 `buildings` is a top-level IR array of `{prefab, position:{x,y}, rotation}`;
 position is the north-west corner of the reserved footprint. Only catalogue IDs
-are permitted. No base64 goes into model instructions. Unknown IDs, overlapping
-footprints, water and out-of-map placements fail explicitly. See
+are permitted. No base64 goes into model instructions. An unknown ID fails
+explicitly (the lenient reader drops it first, with a repair); since 28 Dec a
+building that does not fit no longer fails the map: one crossing the edge is
+slid inside when it fits, one larger than the map, on water, on another
+building or past the asset budget is skipped, each with a warning the UI puts
+in French (`TestBuildingThatDoesNotFitIsSlidOrSkipped`,
+`TestSiteSlidesAMisplacedBuildingInside`), and `Result.Buildings` lists the
+ones placed, so only those are credited. See
 `docs/slab-importer.md` for the conversation workflow and physical bounds limits.
 
 - **Seated by ground level.** Each prefab carries `ground_y` (Slab units above
@@ -701,9 +707,9 @@ footprints, water and out-of-map placements fail explicitly. See
   fails in CI — and `cmd/import-slab`, which writes the repository catalogue,
   enforces it too. Local imports (`~/.talespire/prefabs.json`, the desktop UI)
   are not redistributed and stay free.
-- **38 community buildings ship built in (23 Nov).** Antoine picked 107
-  TalesTavern slabs; the 38 that carry a Creative Commons licence and decode
-  (v2 format) are in `configs/prefabs.json`, each with its creator (read from
+- **48 community buildings ship built in (23 Nov, split 28 Dec).** Antoine
+  picked 107 TalesTavern slabs; the 38 that carry a Creative Commons licence
+  and decode (v2 format) went into `configs/prefabs.json`, each with its creator (read from
   its TalesTavern page: the export's author field was wrong), its page and
   its licence (BY, BY-SA, BY-NC, BY-NC-SA, and BY-NC-ND reproduced unmodified;
   the site is free and ad-free). Slabs without a licence are all rights
@@ -711,10 +717,23 @@ footprints, water and out-of-map placements fail explicitly. See
   no licence, so it is out too. Five automatic ground levels were wrong and
   are set by hand (`ground_y`: the Archtree 205, the church 325, settlements
   #2 and #3 300, the ruined castle 250, which then shows its hill).
+  A Goldfish review (28 Dec) found that 15 of them were kits: separate floors,
+  modules or variations laid side by side, which `placeBuildings` would paste
+  as a row of loose pieces. Each was split by cluster (pieces 3+ empty tiles
+  apart are separate structures): the "Modular Settlement" #2 to #9 became up
+  to 3 whole buildings each (17 in all, ids `…_1` to `…_3`, the hand-set
+  ground level carried to each part), the round tower, gate, catacombs,
+  farmland, darkstone housing and fishing row kept their main structure, and
+  the floors laid flat, spare parts, the "#12 Props" kit and both bridges
+  (a building may not stand on water, so a bridge could never span a river)
+  were dropped. `TestBuiltinBuildingsAreWhole` rejects any built-in made of
+  separate structures. A local import reusing a built-in id is now ignored
+  with a log line instead of stopping the desktop app at launch.
 - **Credited wherever they show.** A map's reply carries `credits` (name,
   author, licence, page) for the buildings it places, shown under the map as
   "Bâtiments de la communauté"; `mentions-legales.html` lists every built-in
-  one (`TestLegalNoticeCreditsEveryBuiltInBuilding`).
+  one, each on one line checked whole
+  (`TestLegalNoticeCreditsEveryBuiltInBuilding`).
 - **On the website too, without the import panel.** `talespire.BuiltinPrefabs`
   opens the built-ins read-only; the web engine and `cmd/web/prompthead` hand
   it to the generator and the prompt catalogue but not to the server as an

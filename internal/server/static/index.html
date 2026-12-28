@@ -770,6 +770,14 @@ function frenchWarning(w){
   if (m) return `« ${poiName(m[2])} » dépassait du bord de la carte : il est décalé en (${m[5]}, ${m[6]}).`;
   m = w.match(/^zone "(.+)": only (\d+) of (\d+) "(.+)" fit/);
   if (m) return `Seuls ${m[2]} « ${poiName(m[4])} » sur ${m[3]} tiennent dans la zone « ${m[1]} ».`;
+  m = w.match(/^building "(.+)" moved from \((\d+),(\d+)\) to \((\d+),(\d+)\) to fit in the map$/);
+  if (m) return `Le bâtiment « ${m[1]} » dépassait du bord de la carte : il est décalé en (${m[4]}, ${m[5]}).`;
+  m = w.match(/^building "(.+)" needs (\d+)x(\d+) tiles, more than the map \(skipped\)$/);
+  if (m) return `Le bâtiment « ${m[1]} » (${m[2]} × ${m[3]} cases) est plus grand que la carte : il est ignoré.`;
+  m = w.match(/^building "(.+)" overlaps (water|another building) \(skipped\)$/);
+  if (m) return `Le bâtiment « ${m[1]} » ${m[2] === 'water' ? 'tombait sur l’eau' : 'chevauchait un autre bâtiment'} : il est ignoré.`;
+  m = w.match(/^building "(.+)" would pass the map's 50000 imported asset budget \(skipped\)$/);
+  if (m) return `Le bâtiment « ${m[1]} » est ignoré : la carte contient déjà trop de bâtiments importés.`;
   return w;
 }
 // What the engine repaired in the AI's map (ir.Repair), in the GM's words.

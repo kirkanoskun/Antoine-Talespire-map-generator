@@ -232,3 +232,25 @@ func TestSitePlacesACommunityBuildingWithItsCredit(t *testing.T) {
 		t.Errorf("credits = %+v, want the witch's hovel by BiBo, CC BY 4.0, with its page", out.Credits)
 	}
 }
+
+// On the site, a building the AI placed half off the map is slid inside, not a
+// reason to reject the whole map (the visitor would get no map at all).
+func TestSiteSlidesAMisplacedBuildingInside(t *testing.T) {
+	doc := `{"map":{"width":40,"length":40,"biome":"swamp"},
+		"zones":[{"id":"rive","anchor":{"x":20,"y":20},"relative_size":1,"elevation":"flat"}],
+		"buildings":[{"prefab":"tt_swamp_witch_hovel_morganna_bloodreed","position":{"x":35,"y":35},"rotation":0}]}`
+	body, _ := json.Marshal(map[string]string{"text": doc})
+	r := call(handler(t), "POST", "/api/generate", string(body))
+	var out struct {
+		Code     string
+		Warnings []string
+		Credits  []struct{ Name string }
+	}
+	decode(t, r, &out)
+	if r.status != http.StatusOK || out.Code == "" {
+		t.Fatalf("status %d: %s", r.status, r.body)
+	}
+	if !strings.Contains(strings.Join(out.Warnings, "\n"), "to fit in the map") || len(out.Credits) != 1 {
+		t.Errorf("warnings %q, credits %+v: want the hovel slid inside and credited", out.Warnings, out.Credits)
+	}
+}

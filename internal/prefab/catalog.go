@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -211,14 +212,20 @@ func Open(path string, builtins []byte) (*Store, error) {
 			return nil, fmt.Errorf("built-in prefabs: %w", err)
 		}
 	}
-	for _, list := range [][]Entry{base, local} {
+	for i, list := range [][]Entry{base, local} {
 		for _, e := range list {
+			if _, exists := s.buildings[e.ID]; exists {
+				if i == 0 {
+					return nil, fmt.Errorf("duplicate prefab id %q", e.ID)
+				}
+				// A local import that reuses an id (a built-in one, say) must not
+				// stop the desktop app, which has no console to show why.
+				log.Printf("prefab %q is already defined; the local import with that id is ignored", e.ID)
+				continue
+			}
 			b, err := Validate(e)
 			if err != nil {
 				return nil, fmt.Errorf("prefab %q: %w", e.ID, err)
-			}
-			if _, exists := s.buildings[e.ID]; exists {
-				return nil, fmt.Errorf("duplicate prefab id %q", e.ID)
 			}
 			s.buildings[e.ID] = b
 		}

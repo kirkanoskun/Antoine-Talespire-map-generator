@@ -4,6 +4,7 @@ import (
 	"os"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/kirkanoskun/antoine-talespire-map-generator/internal/ir"
@@ -111,11 +112,24 @@ func TestBuildingPrecisionRotationAndSlicing(t *testing.T) {
 	}
 }
 
-func TestBuildingRejectsUnknownOverlapWaterAndBounds(t *testing.T) {
-	for _, kind := range []string{"unknown", "overlap", "water", "bounds"} {
-		t.Run(kind, func(t *testing.T) {
+// An unknown building is an error (the lenient reader drops those first), but a
+// building that does not fit no longer fails the whole map: one crossing the
+// edge is slid inside, one on water or on another building is skipped, each
+// with a warning, and only the buildings placed are reported for credits.
+func TestBuildingThatDoesNotFitIsSlidOrSkipped(t *testing.T) {
+	for _, c := range []struct {
+		kind, warning string
+		placed        int
+	}{
+		{"unknown", "", 0},
+		{"overlap", "overlaps another building (skipped)", 1},
+		{"water", "overlaps water (skipped)", 0},
+		{"bounds", "to fit in the map", 1},
+		{"larger", "more than the map (skipped)", 0},
+	} {
+		t.Run(c.kind, func(t *testing.T) {
 			g, doc := buildingSetup(t)
-			switch kind {
+			switch c.kind {
 			case "unknown":
 				doc.Buildings[0].Prefab = "missing"
 			case "overlap":
@@ -124,9 +138,26 @@ func TestBuildingRejectsUnknownOverlapWaterAndBounds(t *testing.T) {
 				doc.Zones[0].ReliefOverride = "water"
 			case "bounds":
 				doc.Buildings[0].Position.X = 19
+			case "larger":
+				doc.Map.Width, doc.Map.Length = 4, 4
+				doc.Buildings[0].Position.X, doc.Buildings[0].Position.Y = 0, 0
+				doc.Zones[0].Anchor.X, doc.Zones[0].Anchor.Y = 2, 2
 			}
-			if _, err := g.Generate(doc, spatial.Resolve(doc), 1); err == nil {
-				t.Fatal("invalid building placement accepted")
+			res, err := g.Generate(doc, spatial.Resolve(doc), 1)
+			if c.kind == "unknown" {
+				if err == nil {
+					t.Fatal("unknown building accepted")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(strings.Join(res.Warnings, "\n"), c.warning) {
+				t.Errorf("warnings %q, want one with %q", res.Warnings, c.warning)
+			}
+			if len(res.Buildings) != c.placed {
+				t.Errorf("placed %v, want %d building(s)", res.Buildings, c.placed)
 			}
 		})
 	}

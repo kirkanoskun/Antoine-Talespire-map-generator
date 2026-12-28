@@ -429,7 +429,7 @@ func (s *Server) finish(w http.ResponseWriter, id string, doc *ir.IR, attempts i
 		UnknownProps: res.UnknownProps,
 		Repairs:      repairs,
 		POILabels:    poiLabels(doc),
-		Credits:      s.credits(doc),
+		Credits:      s.credits(res.Buildings),
 		Attempts:     attempts,
 		PreviewURL:   fmt.Sprintf("/api/preview?session=%s&v=%d", id, version),
 		Legend:       preview.Legend(doc, res.Height),
@@ -446,16 +446,16 @@ type credit struct {
 }
 
 // credits lists, once each and in order of appearance, the buildings a map
-// places.
-func (s *Server) credits(doc *ir.IR) []credit {
+// actually places.
+func (s *Server) credits(placed []string) []credit {
 	var out []credit
 	seen := map[string]bool{}
-	for _, b := range doc.Buildings {
-		if seen[b.Prefab] {
+	for _, id := range placed {
+		if seen[id] {
 			continue
 		}
-		seen[b.Prefab] = true
-		if info, ok := s.gen.Prefab(b.Prefab); ok {
+		seen[id] = true
+		if info, ok := s.gen.Prefab(id); ok {
 			out = append(out, credit{Name: info.Name, Author: info.Author, License: info.License, SourceURL: info.SourceURL})
 		}
 	}

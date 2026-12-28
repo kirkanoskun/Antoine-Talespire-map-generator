@@ -138,6 +138,9 @@ type Result struct {
 	// UnknownProps lists, once each and in order of appearance, the point-of-
 	// interest names that resolved to nothing, so the AI can be asked to fix them.
 	UnknownProps []string
+	// Buildings lists, in order, the community buildings actually placed (one
+	// that did not fit is skipped with a warning), for their credits.
+	Buildings []string
 }
 
 // HeightField exposes the shaped terrain so the preview renderer can shade it.
@@ -233,11 +236,11 @@ func (g *Generator) Generate(doc *ir.IR, mask *spatial.Mask, seed int64) (*Resul
 		g.carvePaths(doc, field, paths, mask)
 	}
 
-	buildingParts, err := g.placeBuildings(doc, field)
+	res := &Result{Height: field}
+	buildingParts, err := g.placeBuildings(doc, field, res)
 	if err != nil {
 		return nil, err
 	}
-	res := &Result{Height: field}
 	objectParts, err := g.placeObjects(doc, mask, field, seed, res)
 	if err != nil {
 		return nil, err

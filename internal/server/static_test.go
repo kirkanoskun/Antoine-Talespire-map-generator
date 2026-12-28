@@ -3,7 +3,7 @@ package server_test
 import (
 	"bytes"
 	"encoding/json"
-	"html"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -71,7 +71,8 @@ func TestSelfHostedFontsAreServed(t *testing.T) {
 }
 
 // Every community building that ships with the app is credited on the legal
-// notice: name, author and licence, as its licence asks.
+// notice, as its licence asks: its whole line (page, name, author, licence)
+// together, so two buildings' authors or licences cannot be swapped unnoticed.
 func TestLegalNoticeCreditsEveryBuiltInBuilding(t *testing.T) {
 	page, err := os.ReadFile("static/mentions-legales.html")
 	if err != nil {
@@ -84,11 +85,13 @@ func TestLegalNoticeCreditsEveryBuiltInBuilding(t *testing.T) {
 	if len(entries) == 0 {
 		t.Fatal("no built-in building")
 	}
+	esc := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace
 	for _, e := range entries {
-		for _, want := range []string{html.EscapeString(e.Name), html.EscapeString(e.Author), e.License, html.EscapeString(e.SourceURL)} {
-			if !strings.Contains(string(page), want) {
-				t.Errorf("%s: the legal notice does not credit %q", e.ID, want)
-			}
+		code, version, _ := strings.Cut(strings.TrimPrefix(e.License, "CC "), " ")
+		want := fmt.Sprintf(`<li><a href="%s" rel="noopener">%s</a>, par %s (<a href="https://creativecommons.org/licenses/%s/%s/" rel="noopener">%s</a>)</li>`,
+			esc(e.SourceURL), esc(e.Name), esc(e.Author), strings.ToLower(code), version, esc(e.License))
+		if !strings.Contains(string(page), want) {
+			t.Errorf("%s: the legal notice has no line %s", e.ID, want)
 		}
 	}
 }
