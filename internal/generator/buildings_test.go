@@ -3,6 +3,8 @@ package generator
 import (
 	"os"
 	"reflect"
+	"sort"
+	"strings"
 	"testing"
 
 	"github.com/kirkanoskun/antoine-talespire-map-generator/internal/ir"
@@ -85,32 +87,49 @@ func TestBuildingPrecisionRotationAndSlicing(t *testing.T) {
 			if sliced.Code != res.Code {
 				t.Fatal("slicing changed whole-map output")
 			}
-			count := 0
+			// A building is cut like the rest of the map (each piece goes to the
+			// slice it lands on): put back together, the slices hold it exactly.
+			var all []slab.Instance
 			for x := range sliced.Slices {
 				for y, code := range sliced.Slices[x] {
 					parts := importedInstances(t, code)
-					count += len(parts)
 					for i := range parts {
 						parts[i].X += x * 500
 						parts[i].Z += (len(sliced.Slices[x]) - 1 - y) * 500 // slices run north to south
 					}
-					if len(parts) > 0 && !reflect.DeepEqual(parts, want) {
-						t.Fatal("slicing lost or transformed building parts")
-					}
+					all = append(all, parts...)
 				}
 			}
-			if count != 2 {
-				t.Fatalf("slices contain %d building assets", count)
+			byPlace := func(v []slab.Instance) []slab.Instance {
+				v = append([]slab.Instance(nil), v...)
+				sort.Slice(v, func(i, j int) bool { return v[i].X < v[j].X || v[i].X == v[j].X && v[i].Z < v[j].Z })
+				return v
+			}
+			if !reflect.DeepEqual(byPlace(all), byPlace(want)) {
+				t.Fatalf("slicing lost or transformed building parts: %+v, want %+v", all, want)
 			}
 		})
 	}
 }
 
-func TestBuildingRejectsUnknownOverlapWaterAndBounds(t *testing.T) {
-	for _, kind := range []string{"unknown", "overlap", "water", "bounds"} {
-		t.Run(kind, func(t *testing.T) {
+// An unknown building is an error (the lenient reader drops those first), but a
+// building that does not fit no longer fails the whole map: one crossing the
+// edge is slid inside, one on water or on another building is skipped, each
+// with a warning, and only the buildings placed are reported for credits.
+func TestBuildingThatDoesNotFitIsSlidOrSkipped(t *testing.T) {
+	for _, c := range []struct {
+		kind, warning string
+		placed        int
+	}{
+		{"unknown", "", 0},
+		{"overlap", "overlaps another building (skipped)", 1},
+		{"water", "overlaps water (skipped)", 0},
+		{"bounds", "to fit in the map", 1},
+		{"larger", "more than the map (skipped)", 0},
+	} {
+		t.Run(c.kind, func(t *testing.T) {
 			g, doc := buildingSetup(t)
-			switch kind {
+			switch c.kind {
 			case "unknown":
 				doc.Buildings[0].Prefab = "missing"
 			case "overlap":
@@ -119,9 +138,26 @@ func TestBuildingRejectsUnknownOverlapWaterAndBounds(t *testing.T) {
 				doc.Zones[0].ReliefOverride = "water"
 			case "bounds":
 				doc.Buildings[0].Position.X = 19
+			case "larger":
+				doc.Map.Width, doc.Map.Length = 4, 4
+				doc.Buildings[0].Position.X, doc.Buildings[0].Position.Y = 0, 0
+				doc.Zones[0].Anchor.X, doc.Zones[0].Anchor.Y = 2, 2
 			}
-			if _, err := g.Generate(doc, spatial.Resolve(doc), 1); err == nil {
-				t.Fatal("invalid building placement accepted")
+			res, err := g.Generate(doc, spatial.Resolve(doc), 1)
+			if c.kind == "unknown" {
+				if err == nil {
+					t.Fatal("unknown building accepted")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(strings.Join(res.Warnings, "\n"), c.warning) {
+				t.Errorf("warnings %q, want one with %q", res.Warnings, c.warning)
+			}
+			if len(res.Buildings) != c.placed {
+				t.Errorf("placed %v, want %d building(s)", res.Buildings, c.placed)
 			}
 		})
 	}

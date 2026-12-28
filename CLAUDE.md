@@ -457,6 +457,14 @@ ANTHROPIC_API_KEY=... go run ./cmd/server
   `ruin_rubble_rocks`, `ruin_pebbles`) instead of the cliff. Validated in
   game (22 Nov): a single ruin and a 40x40 ruined village, walls on their
   floors' edges on all four sides, jagged tops, approved by Antoine.
+- **Ground in patches, not a checkerboard.** A relief listing several
+  building blocks (the jungle's mud and leafy floors, the ruins' gravel and
+  cave rock) drew one per tile, which read as a checkerboard in game.
+  `groundPatch` now lays them in irregular patches (a jittered point per 4x4
+  cell, each tile takes its nearest point's block), still weighting a block
+  listed twice twice (`TestGroundGrowsInPatches`). `buildingBlock` still draws
+  its random number, so the scatter is unchanged; the golden only swaps ground
+  tiles. In-game validation pending.
 - **Reference scenes.** `testdata/scene_place_village.json` and
   `scene_cimetiere_marais.json` place every object without a warning
   (`TestReferenceScenes`); they are what to paste in TaleSpire to validate RG4.
@@ -646,8 +654,13 @@ importer now applies the seating rule and the provenance rule.
   tiles where the build digs in.
 - **Sizing reality.** A whole map plus a whole building does not fit TaleSpire's
   ~30 kB slab limit — the inn alone is 39 kB — so slicing is the normal path, not
-  a fallback. A building kept whole inside one slice caps how small that slice
-  can get.
+  a fallback. A building used to be kept whole inside one slice, which capped
+  how small that slice could get: the inn's slice stayed at 41 kB even when
+  automatic slicing fell to 8-tile pieces (30 of them). Since 23 Nov each piece
+  of a building is bucketed by the tile it lands on (its mirrored row), so a
+  building is cut like the rest of the map: the inn's 38x45 test map is 4
+  slices under 20 kB. `TestBuildingPrecisionRotationAndSlicing` holds that the
+  slices reassemble into the exact building.
 - **Provenance is not optional.** Community builds carry per-creator licences
   (several are CC BY-NC). Any catalogue that ships in the repo or in the binary
   needs a licence field recorded per entry.
@@ -670,8 +683,14 @@ adds a code to `configs/prefabs.json`, which is embedded in new builds.
 The server also keeps user imports in `~/.talespire/prefabs.json`.
 `buildings` is a top-level IR array of `{prefab, position:{x,y}, rotation}`;
 position is the north-west corner of the reserved footprint. Only catalogue IDs
-are permitted. No base64 goes into model instructions. Unknown IDs, overlapping
-footprints, water and out-of-map placements fail explicitly. See
+are permitted. No base64 goes into model instructions. An unknown ID fails
+explicitly (the lenient reader drops it first, with a repair); since 28 Dec a
+building that does not fit no longer fails the map: one crossing the edge is
+slid inside when it fits, one larger than the map, on water, on another
+building or past the asset budget is skipped, each with a warning the UI puts
+in French (`TestBuildingThatDoesNotFitIsSlidOrSkipped`,
+`TestSiteSlidesAMisplacedBuildingInside`), and `Result.Buildings` lists the
+ones placed, so only those are credited. See
 `docs/slab-importer.md` for the conversation workflow and physical bounds limits.
 
 - **Seated by ground level.** Each prefab carries `ground_y` (Slab units above
@@ -688,5 +707,44 @@ footprints, water and out-of-map placements fail explicitly. See
   fails in CI — and `cmd/import-slab`, which writes the repository catalogue,
   enforces it too. Local imports (`~/.talespire/prefabs.json`, the desktop UI)
   are not redistributed and stay free.
-- **Desktop only.** The public website wires no prefab store, so the import
-  panel stays hidden there (`prefabs_enabled:false`).
+- **48 community buildings ship built in (23 Nov, split 28 Dec).** Antoine
+  picked 107 TalesTavern slabs; the 38 that carry a Creative Commons licence
+  and decode (v2 format) went into `configs/prefabs.json`, each with its creator (read from
+  its TalesTavern page: the export's author field was wrong), its page and
+  its licence (BY, BY-SA, BY-NC, BY-NC-SA, and BY-NC-ND reproduced unmodified;
+  the site is free and ad-free). Slabs without a licence are all rights
+  reserved and are never committed, credited or not; the frigate's page shows
+  no licence, so it is out too. Five automatic ground levels were wrong and
+  are set by hand (`ground_y`: the Archtree 205, the church 325, settlements
+  #2 and #3 300, the ruined castle 250, which then shows its hill).
+  A Goldfish review (28 Dec) found that 15 of them were kits: separate floors,
+  modules or variations laid side by side, which `placeBuildings` would paste
+  as a row of loose pieces. Each was split by cluster (pieces 3+ empty tiles
+  apart are separate structures): the "Modular Settlement" #2 to #9 became up
+  to 3 whole buildings each (17 in all, ids `…_1` to `…_3`, the hand-set
+  ground level carried to each part), the round tower, gate, catacombs,
+  farmland, darkstone housing and fishing row kept their main structure, and
+  the floors laid flat, spare parts, the "#12 Props" kit and both bridges
+  (a building may not stand on water, so a bridge could never span a river)
+  were dropped. `TestBuiltinBuildingsAreWhole` rejects any built-in made of
+  separate structures. A local import reusing a built-in id is now ignored
+  with a log line instead of stopping the desktop app at launch. The parts'
+  automatic ground level (the busiest level) was a roof or an upper floor for
+  six of them, which would have buried them up to 11 tiles; they are set by
+  hand (300, the series' ground floor; 225 for #6 (3)), and
+  `TestBuiltinGroundLevelsSitOnAFloor` (`ground_test.go`) holds every ground
+  level within a tile of the building's busiest flat floor, unless set by hand
+  for a listed reason (church, ruined castle, fishing row on stilts at 50,
+  three settlement houses whose largest floor is upstairs).
+- **Credited wherever they show.** A map's reply carries `credits` (name,
+  author, licence, page) for the buildings it places, shown under the map as
+  "Bâtiments de la communauté"; `mentions-legales.html` lists every built-in
+  one, each on one line checked whole
+  (`TestLegalNoticeCreditsEveryBuiltInBuilding`).
+- **On the website too, without the import panel.** `talespire.BuiltinPrefabs`
+  opens the built-ins read-only; the web engine and `cmd/web/prompthead` hand
+  it to the generator and the prompt catalogue but not to the server as an
+  import target, so `prefabs_enabled` stays false there. The prompt (v1.06)
+  lists the buildings compactly, `id [w x l] name: what it is`, and tells the
+  AI to use them generously when they fit (head 9.2 -> 14.8 kB; engine 16.8 MB
+  raw). `TestSitePlacesACommunityBuildingWithItsCredit` holds the web path.

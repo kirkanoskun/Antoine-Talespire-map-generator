@@ -2,6 +2,8 @@ package prefab
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -116,5 +118,30 @@ func TestBuiltinsRequireALicenceButLocalImportsDoNot(t *testing.T) {
 	local := sample(t) // no licence
 	if _, err := store.Add(local); err != nil {
 		t.Errorf("a local import without a licence must stay allowed: %v", err)
+	}
+}
+
+// A local import that reuses a built-in id is ignored, not fatal: the desktop
+// app loads both catalogues at launch and has no console to say why it stopped.
+func TestLocalImportReusingABuiltinIDIsIgnored(t *testing.T) {
+	builtin := Entry{ID: "inn", Name: "Inn", Code: cellarCode(t), Author: "someone", License: "CC BY 4.0"}
+	builtins, _ := json.Marshal([]Entry{builtin})
+	local := sample(t)
+	local.ID = "inn"
+	data, _ := json.Marshal([]Entry{local})
+	path := filepath.Join(t.TempDir(), "prefabs.json")
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(path, builtins)
+	if err != nil {
+		t.Fatalf("a local copy of a built-in id stopped the catalogue: %v", err)
+	}
+	if b, ok := store.Get("inn"); !ok || b.Info.Name != "Inn" {
+		t.Errorf("got %+v, want the built-in kept", b)
+	}
+	twice, _ := json.Marshal([]Entry{builtin, builtin})
+	if _, err := Open("", twice); err == nil {
+		t.Error("two built-ins with one id must still be an error")
 	}
 }

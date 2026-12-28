@@ -11,6 +11,15 @@ import (
 // SetPrefabs wires the shared catalogue before generation starts.
 func (g *Generator) SetPrefabs(store *prefab.Store) { g.prefabs = store }
 
+// Prefab describes a building of the catalogue, for its credit.
+func (g *Generator) Prefab(id string) (prefab.Info, bool) {
+	b, ok := g.prefabs.Get(id)
+	if !ok {
+		return prefab.Info{}, false
+	}
+	return b.Info, true
+}
+
 // BuildingAt identifies the reserved prefab footprint for scatter and preview.
 func (f *HeightField) BuildingAt(x, y int) bool {
 	return f.buildings != nil && f.buildings[x][y]
@@ -36,7 +45,11 @@ type placedBuilding struct {
 // buried part would go below zero the whole scene is raised to make room, and
 // the map's own ground is dug out on the tiles where a build goes underground,
 // so a cellar is not filled with terrain.
-func (g *Generator) placeBuildings(doc *ir.IR, f *HeightField) ([]placement, error) {
+//
+// A building that does not fit is skipped with a warning rather than failing
+// the whole map, as catalogue objects are: one crossing the edge is slid inside
+// when it fits, one on water or on another building is left out.
+func (g *Generator) placeBuildings(doc *ir.IR, f *HeightField, res *Result) ([]placement, error) {
 	if len(doc.Buildings) == 0 {
 		return nil, nil
 	}
@@ -64,20 +77,34 @@ func (g *Generator) placeBuildings(doc *ir.IR, f *HeightField) ([]placement, err
 		if placementIR.Rotation == 90 || placementIR.Rotation == 270 {
 			w, l = l, w
 		}
-		if x0 < 0 || y0 < 0 || x0+w > f.Width || y0+l > f.Length {
-			return nil, fmt.Errorf("building %q needs %dx%d tiles at (%d,%d), outside the map", b.Info.ID, w, l, x0, y0)
+		if w > f.Width || l > f.Length {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("building %q needs %dx%d tiles, more than the map (skipped)", b.Info.Name, w, l))
+			continue
 		}
-		height := f.HeightAt(x0, y0)
-		for x := x0; x < x0+w; x++ {
+		if fx, fy := min(max(x0, 0), f.Width-w), min(max(y0, 0), f.Length-l); fx != x0 || fy != y0 {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("building %q moved from (%d,%d) to (%d,%d) to fit in the map", b.Info.Name, x0, y0, fx, fy))
+			x0, y0 = fx, fy
+		}
+		height, blocked := f.HeightAt(x0, y0), ""
+		for x := x0; x < x0+w && blocked == ""; x++ {
 			for y := y0; y < y0+l; y++ {
 				if f.buildings[x][y] {
-					return nil, fmt.Errorf("building %q overlaps another reserved footprint", b.Info.ID)
+					blocked = "overlaps another building"
+					break
 				}
 				if f.IsWaterAt(x, y) {
-					return nil, fmt.Errorf("building %q overlaps water; choose a dry area", b.Info.ID)
+					blocked = "overlaps water"
+					break
 				}
 				height = max(height, f.HeightAt(x, y))
 			}
+		}
+		if blocked == "" && total+b.Info.AssetCount > slab.MaxAssets/2 {
+			blocked = "would pass the map's 50000 imported asset budget"
+		}
+		if blocked != "" {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("building %q %s (skipped)", b.Info.Name, blocked))
+			continue
 		}
 		for x := x0; x < x0+w; x++ {
 			for y := y0; y < y0+l; y++ {
@@ -87,9 +114,7 @@ func (g *Generator) placeBuildings(doc *ir.IR, f *HeightField) ([]placement, err
 			}
 		}
 		total += b.Info.AssetCount
-		if total > slab.MaxAssets/2 {
-			return nil, fmt.Errorf("buildings exceed the map's 50000 imported asset budget")
-		}
+		res.Buildings = append(res.Buildings, b.Info.ID)
 		// The ground level sits on the top of the levelled terrain; whatever is
 		// below it needs that much room above zero.
 		if need := b.Info.GroundY - surface(height); need > lift {
@@ -150,9 +175,14 @@ func (g *Generator) placeBuildings(doc *ir.IR, f *HeightField) ([]placement, err
 					}
 				}
 				one := &slab.Layout{ID: layout.ID, Reserved: layout.Reserved, Instances: []slab.Instance{p}}
-				// Bucket the entire prefab by its anchor so slicing never cuts a building
-				// apart. A building can extend beyond that slice's nominal tile rectangle.
-				out = append(out, placement{tileX: pb.x0, tileY: pb.y0 + pb.length - 1, imported: one, mirror: mirror})
+				// Each piece is bucketed by the tile it lands on, so slicing cuts a
+				// big building like the rest of the map: kept whole, the inn alone
+				// put one slice over TaleSpire's limit, at any slice size. Its row
+				// is the one its mirrored position falls in (encodeRegion), so no
+				// slice gets a negative position.
+				tx := min(max(p.X/100, 0), f.Width-1)
+				ty := min(max((p.Z+mirror-1)/100, 0), f.Length-1)
+				out = append(out, placement{tileX: tx, tileY: ty, imported: one, mirror: mirror})
 			}
 		}
 	}
